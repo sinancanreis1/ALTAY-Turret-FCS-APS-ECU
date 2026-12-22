@@ -1,0 +1,26 @@
+# Build artifacts
+build/
+build-arm/
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.elf
+*.bin
+*.hex
+*.map
+*.exe
+
+# Python / Qt
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs & temporary files
+*.log
+*.csv
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

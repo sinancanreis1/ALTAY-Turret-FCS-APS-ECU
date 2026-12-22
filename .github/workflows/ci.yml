@@ -1,0 +1,61 @@
+name: ALTAY Turret Mission ECU CI (Host V&V + ARM Cortex-M4F Firmware)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  linux-vv-and-arm-cross-compile:
+    name: Ubuntu Linux (GCC + CTest + cppcheck + ARM Cortex-M4F ELF)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Host & ARM Embedded Toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build cppcheck gcc-arm-none-eabi binutils-arm-none-eabi
+
+      - name: Static Analysis (cppcheck C11 strict)
+        run: |
+          cppcheck --std=c11 --enable=warning,style,performance,portability --error-exitcode=1 \
+            -I firmware/common/include -I firmware/rtos/include -I firmware/bus/include \
+            -I firmware/fcs/include -I firmware/aps/include -I firmware/ecu/include \
+            firmware/common/src firmware/rtos/src firmware/bus/src \
+            firmware/fcs/src firmware/aps/src firmware/ecu/src
+
+      - name: Build Host 6-DOF HIL Simulator & CTest V&V Suite
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      - name: Run CTest V&V & 10-Second 1 kHz HIL Benchmark
+        run: |
+          ctest --test-dir build --output-on-failure -V
+          ./build/altay_hil_runner --benchmark
+
+      - name: Cross-Compile Bare-Metal ARM Cortex-M4F Firmware (.elf / .bin)
+        run: |
+          cmake -B build-arm -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=firmware/bsp/cortex_m4/arm-none-eabi-cm4.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DALTAY_BUILD_ARM_FIRMWARE=ON \
+            -DALTAY_BUILD_HOST_SIM=OFF
+          cmake --build build-arm
+          arm-none-eabi-size --format=sysv build-arm/altay_turret_ecu_cm4.elf
+
+  windows-mingw-vv:
+    name: Windows (MinGW-W64 + CTest + Benchmark)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build & Verify on Windows
+        shell: pwsh
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure -V
+          .\build\altay_hil_runner.exe --benchmark
