@@ -52,3 +52,12 @@ Faz kaydırmalı (`phase_ticks = 0, 1, 2, 3, 4`) statik çizelgeleme ile harmoni
 1. `task_1000hz_stab_and_aps` 3B en yakın yaklaşma (CPA) hesabıyla `miss_distance <= 4.5 m` ölümcül tehdidi ayırır.
 2. Tehdit `6..34 m` / `TTI <= 0.15 s` önleme zarfına girdiğinde `1 ms` içinde Sol/Sağ döner lançeri ateşler.
 3. Aynı anda tehdidin fırlatıldığı yön vektörü (`origin_az`, `origin_el`) `MIL-STD-1553B RT2 -> RT1 (SA4)` üzerinden VOLKAN-II'ye iletilir ve Hunter-Killer hakemi kuleyi otomatik `ALTAY_HK_APS_COUNTERFIRE_SLEW` moduna alır.
+
+---
+
+## 5. Derinlemesine Savunma (Defense-in-Depth) Güvenlik Sertleştirmeleri
+- **Sensör `NaN/Inf` Koruması:** `stabilizer.c`, `ballistics.c`, `kalman_tracker.c` ve `akkor_aps.c` girişlerinde tüm `float` ölçümler `altay_isfinite_f()` ile denetlenir; bozuk sensör tork çıkışını sıfırlar ve CBIT bayrağını düşürür.
+- **AKKOR M-of-N Kinematik Süreklilik (EW Anti-Spoofing):** Her radar izi, ateşleme ve Auto-Slew öncesinde 3 ardışık 1 ms taramada fiziksel hız-konum sürekliliğini (`jump <= 2.5 m`) doğrulamak zorundadır.
+- **MIL-STD-1553B Uygulama Katmanı MAC & Anti-Replay:** `mil1553_sec_seal()` / `mil1553_sec_verify()` fonksiyonları kritik `SA4` mesajlarına 16-bit monotonik sayaç + anahtarlı CRC-16/CCITT etiketi ekler.
+- **ARM Cortex-M4F Donanım MPU & Stack Canary:** `startup_cm4.c` Flash'ı salt-okunur/çalıştırılabilir, SRAM'i **Execute-Never (`XN=1`)**, yığın tabanındaki 32 baytlık koruma bölgesini **No-Access** olarak yapılandırır (`MemManage_Handler` güvenli duruş + `g_canary_head/tail` + açılış Flash PBIT CRC-16).
+- **HIL UDP `HMAC-SHA256` Oturum Kimlik Doğrulaması:** `hmi_app.py` oturum başına 256-bit rastgele anahtar üretir (`ALTAY_HIL_SESSION_KEY`), `apps/hil_runner/main.cpp` sabit-zamanlı `HMAC-SHA256` ve artan `seq` denetimiyle sahte/tekrarlı yerel UDP paketlerini reddeder.

@@ -107,6 +107,39 @@ altay_status_t altay_aps_step(
                 seen[slot] = true;
             }
 
+            /* Validate finite radar vectors (NaN/Inf sensor hardening) */
+            if ((!altay_isfinite_f(dets[d].rel_pos_m.x)) ||
+                (!altay_isfinite_f(dets[d].rel_pos_m.y)) ||
+                (!altay_isfinite_f(dets[d].rel_pos_m.z)) ||
+                (!altay_isfinite_f(dets[d].rel_vel_mps.x)) ||
+                (!altay_isfinite_f(dets[d].rel_vel_mps.y)) ||
+                (!altay_isfinite_f(dets[d].rel_vel_mps.z))) {
+                aps->spoof_rejections++;
+                continue;
+            }
+
+            /* Anti-Spoofing M-of-N Kinematic Continuity Check (1 ms scan interval) */
+            if (!trk->has_prev_pos) {
+                trk->confirm_count = 1u;
+                trk->has_prev_pos = true;
+            } else {
+                const float exp_x = trk->prev_pos_m.x + (trk->vel_mps.x * 0.001f);
+                const float exp_y = trk->prev_pos_m.y + (trk->vel_mps.y * 0.001f);
+                const float exp_z = trk->prev_pos_m.z + (trk->vel_mps.z * 0.001f);
+                const float dx = dets[d].rel_pos_m.x - exp_x;
+                const float dy = dets[d].rel_pos_m.y - exp_y;
+                const float dz = dets[d].rel_pos_m.z - exp_z;
+                const float jump_m = sqrtf((dx * dx) + (dy * dy) + (dz * dz));
+                if (jump_m > 2.5f) {
+                    /* Teleporting / discontinuous EW radar spoof -> reset confirmation */
+                    trk->confirm_count = 0u;
+                    aps->spoof_rejections++;
+                } else if (trk->confirm_count < 255u) {
+                    trk->confirm_count++;
+                }
+            }
+            trk->prev_pos_m = dets[d].rel_pos_m;
+
             trk->pos_m = dets[d].rel_pos_m;
             trk->vel_mps = dets[d].rel_vel_mps;
 
@@ -153,16 +186,20 @@ altay_status_t altay_aps_step(
 
             trk->state = ALTAY_APS_TRK_TRACKING;
 
-            /* Immediately queue Counter-Fire Auto-Slew cue for lethal incoming threats */
-            if (aps->auto_slew_enabled && (trk->tti_s < 1.5f)) {
+            /* Require M-of-N kinematic confirmation before Auto-Slew or Hard-Kill firing */
+            const bool track_confirmed = (trk->confirm_count >= ALTAY_APS_CONFIRM_TICKS);
+
+            /* Immediately queue Counter-Fire Auto-Slew cue for confirmed lethal incoming threats */
+            if (track_confirmed && aps->auto_slew_enabled && (trk->tti_s < 1.5f)) {
                 aps->slew_cue_active = true;
                 aps->slew_cue_az_rad = trk->origin_az_rad;
                 aps->slew_cue_el_rad = trk->origin_el_rad;
                 aps->slew_cue_ticks_left = SLEW_CUE_HOLD_TICKS;
             }
 
-            /* Hard-Kill Engagement Decision Window */
+            /* Hard-Kill Engagement Decision Window (still <= 3 ms total reaction time) */
             const bool in_envelope =
+                track_confirmed &&
                 (range <= INTERCEPT_MAX_RANGE_M) &&
                 (range >= INTERCEPT_MIN_RANGE_M) &&
                 (trk->tti_s <= INTERCEPT_MAX_TTI_S);

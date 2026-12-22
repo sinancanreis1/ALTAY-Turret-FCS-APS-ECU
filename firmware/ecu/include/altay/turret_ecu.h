@@ -95,6 +95,13 @@ typedef struct {
     float commanded_inertial_el_rad;
     bool cbit_healthy;
     uint32_t cbit_runs;
+
+    /* Security Hardening Telemetry (Anti-Replay 1553B & Sensor NaN Guard) */
+    uint16_t aps_cue_tx_seq;
+    uint16_t aps_cue_rx_last_seq;
+    bool aps_cue_rx_seq_init;
+    uint32_t sec_bus_auth_failures;
+    uint32_t sec_sensor_faults;
 } altay_turret_ecu_t;
 
 /**

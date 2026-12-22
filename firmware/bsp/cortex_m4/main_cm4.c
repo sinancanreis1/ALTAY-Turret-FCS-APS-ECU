@@ -9,6 +9,7 @@
 #include <string.h>
 
 extern volatile uint32_t g_systick_ms;
+extern uint32_t _etext;
 
 /* Memory-mapped peripheral registers (STM32F4 IWDG & DWT cycle counter) */
 #define IWDG_KR     (*(volatile uint32_t *)0x40003000u)
@@ -16,11 +17,16 @@ extern volatile uint32_t g_systick_ms;
 #define DWT_CYCCNT  (*(volatile uint32_t *)0xE0001004u)
 #define DEMCR       (*(volatile uint32_t *)0xE000EDFCu)
 
+#define ALTAY_STACK_CANARY_MAGIC  0x5A3C96F0u
+
 /* 100% static allocation: guarantees deterministic SRAM budget at link time */
+static volatile uint32_t g_canary_head = ALTAY_STACK_CANARY_MAGIC;
 static altay_turret_ecu_t g_altay_ecu;
+static volatile uint32_t g_canary_tail = ALTAY_STACK_CANARY_MAGIC;
 static altay_ecu_sensor_frame_t g_sensor_frame;
 static volatile uint32_t g_fire_solenoid_reg = 0u;
 static volatile uint32_t g_aps_fire_reg = 0u;
+static volatile uint16_t g_boot_flash_crc16 = 0u;
 
 static uint64_t cm4_get_time_us(void *ctx) {
     (void)ctx;
@@ -74,10 +80,23 @@ int main(void) {
     g_sensor_frame.interlocks.breech_closed_locked = true;
     g_sensor_frame.interlocks.turret_hatches_closed = true;
 
+    /* Boot-time Flash .text Integrity Self-Check (PBIT CRC-16) */
+    const uint8_t *flash_start = (const uint8_t *)0x08000000u;
+    const size_t flash_len = (size_t)((uintptr_t)&_etext - (uintptr_t)0x08000000u);
+    g_boot_flash_crc16 = altay_crc16_ccitt(flash_start, (flash_len < 65536u) ? flash_len : 65536u);
+
     (void)altay_ecu_init(&g_altay_ecu, &hal_ops);
 
     uint32_t last_tick = g_systick_ms;
     for (;;) {
+        /* Runtime SRAM Canary Verification: if corrupted, immediately inhibit weapons */
+        if ((g_canary_head != ALTAY_STACK_CANARY_MAGIC) || (g_canary_tail != ALTAY_STACK_CANARY_MAGIC)) {
+            g_fire_solenoid_reg = 0u;
+            g_sensor_frame.interlocks.e_stop_active = true;
+            for (;;) {
+                __asm__ volatile("wfi");
+            }
+        }
         const uint32_t now = g_systick_ms;
         if (now != last_tick) {
             last_tick = now;

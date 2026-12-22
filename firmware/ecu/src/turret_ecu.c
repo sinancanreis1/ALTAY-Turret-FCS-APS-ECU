@@ -81,7 +81,13 @@ static void task_1000hz_stab_and_aps(uint32_t tick, void *arg) {
     sinp.recoil_active = (ecu->safety.fire_state == ALTAY_FIRE_STATE_FIRING) ||
                          (ecu->safety.recoil_lock_ticks_left > 60u);
 
-    (void)altay_stab_step(&ecu->stab, &sinp, 0.001f, &ecu->stab_out);
+    const altay_status_t stab_rc = altay_stab_step(&ecu->stab, &sinp, 0.001f, &ecu->stab_out);
+    if (stab_rc != ALTAY_OK) {
+        ecu->sec_sensor_faults++;
+        ecu->stab_out.az_torque_nm = 0.0f;
+        ecu->stab_out.el_torque_nm = 0.0f;
+        ecu->stab_out.coincidence_gate_ok = false;
+    }
 
     /* 4. Send Drive Torque Commands to RT5 over MIL-STD-1553B */
     uint16_t drv_cmd[2];
@@ -166,23 +172,55 @@ static void task_100hz_ballistics(uint32_t tick, void *arg) {
     (void)altay_ballistics_solve(&binp, &ecu->ballistics);
 }
 
+/* Static mission session salt for MIL-STD-1553B RT2->RT1 SA4 authentication */
+#define ALTAY_1553_SEC_KEY_SALT   0x7B3Du
+
 /* ---------------- Task 4 (50 Hz): AKKOR->FCS Slew Link & Lockstep Safety ---------------- */
 static void task_50hz_safety_and_hk(uint32_t tick, void *arg) {
     (void)tick;
     altay_turret_ecu_t *ecu = (altay_turret_ecu_t *)arg;
     const altay_ecu_sensor_frame_t *s = &ecu->sensors;
 
-    /* Transfer AKKOR Counter-Fire Auto-Slew Cue via MIL-STD-1553B RT2 -> RT1 */
-    uint16_t aps_cue[3];
-    aps_cue[0] = ecu->aps.slew_cue_active ? 1u : 0u;
-    aps_cue[1] = (uint16_t)encode_rad_mrad10(ecu->aps.slew_cue_az_rad);
-    aps_cue[2] = (uint16_t)encode_rad_mrad10(ecu->aps.slew_cue_el_rad);
-    (void)mil1553_rt_load_tx(&ecu->bus, ALTAY_RT_AKKOR_APS, ALTAY_SA_APS_THREAT, aps_cue, 3u);
-    (void)mil1553_rt_to_rt(&ecu->bus, ALTAY_RT_AKKOR_APS, ALTAY_SA_APS_THREAT, ALTAY_RT_FCS_PRIMARY, ALTAY_SA_APS_THREAT, 3u);
+    /* Transfer AKKOR Counter-Fire Auto-Slew Cue via MIL-STD-1553B RT2 -> RT1
+     * sealed with 16-bit monotonic rolling sequence counter + keyed CRC-16 MAC */
+    uint16_t aps_payload[3];
+    aps_payload[0] = ecu->aps.slew_cue_active ? 1u : 0u;
+    aps_payload[1] = (uint16_t)encode_rad_mrad10(ecu->aps.slew_cue_az_rad);
+    aps_payload[2] = (uint16_t)encode_rad_mrad10(ecu->aps.slew_cue_el_rad);
 
-    uint16_t fcs_cue[3] = {0u, 0u, 0u};
+    uint16_t aps_sealed[5];
+    ecu->aps_cue_tx_seq++;
+    (void)mil1553_sec_seal(
+        ALTAY_RT_AKKOR_APS,
+        ALTAY_SA_APS_THREAT,
+        ecu->aps_cue_tx_seq,
+        aps_payload,
+        3u,
+        ALTAY_1553_SEC_KEY_SALT,
+        aps_sealed);
+
+    (void)mil1553_rt_load_tx(&ecu->bus, ALTAY_RT_AKKOR_APS, ALTAY_SA_APS_THREAT, aps_sealed, 5u);
+    (void)mil1553_rt_to_rt(&ecu->bus, ALTAY_RT_AKKOR_APS, ALTAY_SA_APS_THREAT, ALTAY_RT_FCS_PRIMARY, ALTAY_SA_APS_THREAT, 5u);
+
+    uint16_t fcs_cue[5] = {0u, 0u, 0u, 0u, 0u};
     uint8_t fcs_cue_n = 0u;
-    (void)mil1553_rt_read_rx(&ecu->bus, ALTAY_RT_FCS_PRIMARY, ALTAY_SA_APS_THREAT, fcs_cue, 3u, &fcs_cue_n);
+    (void)mil1553_rt_read_rx(&ecu->bus, ALTAY_RT_FCS_PRIMARY, ALTAY_SA_APS_THREAT, fcs_cue, 5u, &fcs_cue_n);
+
+    bool aps_cue_authentic = false;
+    if (fcs_cue_n == 5u) {
+        if (mil1553_sec_verify(
+                ALTAY_RT_AKKOR_APS,
+                ALTAY_SA_APS_THREAT,
+                fcs_cue,
+                5u,
+                ALTAY_1553_SEC_KEY_SALT,
+                &ecu->aps_cue_rx_last_seq,
+                &ecu->aps_cue_rx_seq_init) == ALTAY_OK) {
+            aps_cue_authentic = true;
+        } else {
+            ecu->sec_bus_auth_failures++;
+        }
+    }
 
     altay_safety_input_t sinp;
     sinp.hw = s->interlocks;
@@ -195,7 +233,7 @@ static void task_50hz_safety_and_hk(uint32_t tick, void *arg) {
     sinp.commander_handover_req = s->commander_handover_req;
     sinp.commander_citv_az_rad = s->commander_citv_az_rad;
     sinp.commander_citv_el_rad = s->commander_citv_el_rad;
-    sinp.aps_slew_active = (fcs_cue_n >= 3u) && (fcs_cue[0] != 0u);
+    sinp.aps_slew_active = aps_cue_authentic && (fcs_cue[0] != 0u);
     sinp.aps_threat_origin_az_rad = decode_rad_mrad10(fcs_cue[1]);
     sinp.aps_threat_origin_el_rad = decode_rad_mrad10(fcs_cue[2]);
 
@@ -209,7 +247,10 @@ static void task_10hz_cbit(uint32_t tick, void *arg) {
 
     ecu->cbit_runs++;
     const bool bus_alive = (!ecu->bus.bus_fault[0]) || (!ecu->bus.bus_fault[1]);
-    ecu->cbit_healthy = ecu->safety.lockstep_healthy && bus_alive && (ecu->rtos.frame_overrun_count == 0u);
+    ecu->cbit_healthy = ecu->safety.lockstep_healthy && bus_alive &&
+                        (ecu->rtos.frame_overrun_count == 0u) &&
+                        (ecu->sec_bus_auth_failures == 0u) &&
+                        (ecu->sec_sensor_faults == 0u);
 
     uint16_t status_words[4];
     status_words[0] = (uint16_t)ecu->safety.fire_state;

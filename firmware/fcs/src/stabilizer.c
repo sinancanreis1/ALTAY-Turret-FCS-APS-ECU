@@ -62,6 +62,24 @@ altay_status_t altay_stab_step(
 
     (void)memset(out, 0, sizeof(*out));
 
+    /* Security/Safety Guard: reject NaN/Inf sensor poisoning before touching integrators */
+    if ((!altay_isfinite_f(in->cmd_inertial_az_rad)) ||
+        (!altay_isfinite_f(in->cmd_inertial_el_rad)) ||
+        (!altay_isfinite_f(in->cmd_az_rate_ff_rps)) ||
+        (!altay_isfinite_f(in->cmd_el_rate_ff_rps)) ||
+        (!altay_isfinite_f(in->hull_yaw_rad)) ||
+        (!altay_isfinite_f(in->hull_pitch_rad)) ||
+        (!altay_isfinite_f(in->hull_roll_rad)) ||
+        (!altay_isfinite_f(in->hull_yaw_rate_rps)) ||
+        (!altay_isfinite_f(in->hull_pitch_rate_rps)) ||
+        (!altay_isfinite_f(in->hull_roll_rate_rps)) ||
+        (!altay_isfinite_f(in->turret_rel_az_rad)) ||
+        (!altay_isfinite_f(in->gun_rel_el_rad)) ||
+        (!altay_isfinite_f(in->turret_inertial_az_rate_rps)) ||
+        (!altay_isfinite_f(in->gun_inertial_el_rate_rps))) {
+        return ALTAY_ERR_INVALID_ARG;
+    }
+
     if (!in->stab_enabled) {
         stab->int_vel_az *= 0.95f;
         stab->int_vel_el *= 0.95f;

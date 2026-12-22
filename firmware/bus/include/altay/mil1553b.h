@@ -184,6 +184,33 @@ altay_status_t mil1553_rt_to_rt(
     uint8_t dst_sa,
     uint8_t count);
 
+/**
+ * @brief Application-layer MIL-STD-1553B Security: Seal payload with a 16-bit
+ *        rolling sequence counter and keyed CRC-16/CCITT authentication tag
+ *        (appends 2 words: [seq, tag] to out_frame).
+ */
+altay_status_t mil1553_sec_seal(
+    uint8_t src_rt,
+    uint8_t subaddr,
+    uint16_t seq,
+    const uint16_t *payload,
+    uint8_t payload_words,
+    uint16_t key_salt,
+    uint16_t *out_frame);
+
+/**
+ * @brief Verify MIL-STD-1553B keyed authentication tag and strict monotonic
+ *        anti-replay rolling sequence counter.
+ */
+altay_status_t mil1553_sec_verify(
+    uint8_t src_rt,
+    uint8_t subaddr,
+    const uint16_t *frame,
+    uint8_t total_words,
+    uint16_t key_salt,
+    uint16_t *io_last_seq,
+    bool *io_seq_initialized);
+
 #ifdef __cplusplus
 }
 #endif

@@ -434,6 +434,7 @@ std::string AltayTankHilPlant::to_json() const {
        << "\"blast_inhibit\":" << (ecu_.aps.blast_inhibit_active ? "true" : "false") << ","
        << "\"intercepts\":" << total_intercepts_ << ","
        << "\"smokes\":" << ecu_.aps.soft_kill_smokes << ","
+       << "\"spoof_rejections\":" << ecu_.aps.spoof_rejections << ","
        << "\"tank_hits\":" << total_tank_hits_ << ","
        << "\"last_reaction_ms\":" << ecu_.aps.last_reaction_ms << ","
        << "\"flash\":" << last_aps_flash_s_ << ","
@@ -466,6 +467,8 @@ std::string AltayTankHilPlant::to_json() const {
        << "\"bus_b_fault\":" << (ecu_.bus.bus_fault[1] ? "true" : "false") << ","
        << "\"tx_total\":" << ecu_.bus.total_transactions << ","
        << "\"failovers\":" << ecu_.bus.bus_failover_count << ","
+       << "\"auth_failures\":" << ecu_.sec_bus_auth_failures << ","
+       << "\"sensor_faults\":" << ecu_.sec_sensor_faults << ","
        << "\"errors\":" << ecu_.bus.error_count << "},";
 
     os << "\"rtos\":{"

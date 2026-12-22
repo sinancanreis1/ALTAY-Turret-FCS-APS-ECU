@@ -6,8 +6,11 @@ Connects over UDP (47600/47601) to the 1 kHz C11 Firmware + C++20 6-DOF HIL Runn
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -29,8 +32,10 @@ class AltayBridge(QObject):
     telemetryChanged = Signal()
     sightModeChanged = Signal()
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(self, session_key: str = "", parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self._session_key = session_key
+        self._cmd_seq = 0
         self._sight_mode = 0  # 0=FLIR-GREEN, 1=THERMAL-WHOT, 2=DAY-AMBER
         self._err_history: list[float] = [0.0] * 120
         self._data: dict = {
@@ -107,7 +112,13 @@ class AltayBridge(QObject):
     @Slot(str)
     def sendCmd(self, cmd: str) -> None:
         try:
-            self._tx_sock.sendto(cmd.encode("utf-8"), ("127.0.0.1", CMD_PORT))
+            payload = cmd
+            if self._session_key:
+                self._cmd_seq += 1
+                msg = f"{self._cmd_seq}:{cmd}".encode("utf-8")
+                tag = hmac.new(self._session_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16]
+                payload = f"AUTH {self._cmd_seq} {tag} {cmd}"
+            self._tx_sock.sendto(payload.encode("utf-8"), ("127.0.0.1", CMD_PORT))
         except OSError:
             pass
 
@@ -125,11 +136,16 @@ def main() -> int:
     os.environ.setdefault("QSG_RHI_BACKEND", "software")
     os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
+    session_key = secrets.token_hex(32)
+    child_env = os.environ.copy()
+    child_env["ALTAY_HIL_SESSION_KEY"] = session_key
+
     hil_proc: subprocess.Popen | None = None
     if HIL_EXE.exists():
         hil_proc = subprocess.Popen(
             [str(HIL_EXE), "--live"],
             cwd=str(ROOT_DIR),
+            env=child_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -137,7 +153,7 @@ def main() -> int:
     app = QGuiApplication(sys.argv)
     app.setApplicationName("ALTAY Turret Mission ECU — VOLKAN-II FCS + AKKOR APS")
 
-    bridge = AltayBridge()
+    bridge = AltayBridge(session_key=session_key)
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("bridge", bridge)
     engine.load(QUrl.fromLocalFile(str(QML_MAIN)))

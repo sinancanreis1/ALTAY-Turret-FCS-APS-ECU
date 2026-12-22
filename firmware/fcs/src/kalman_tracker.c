@@ -91,7 +91,9 @@ altay_status_t altay_kf_update_spherical(
     if (kf == NULL) {
         return ALTAY_ERR_NULL_PTR;
     }
-    if ((range_m < 50.0f) || (range_m > 6000.0f)) {
+    if ((!altay_isfinite_f(range_m)) || (!altay_isfinite_f(inertial_az_rad)) ||
+        (!altay_isfinite_f(inertial_el_rad)) ||
+        (range_m < 50.0f) || (range_m > 6000.0f)) {
         if (out_accepted != NULL) {
             *out_accepted = false;
         }

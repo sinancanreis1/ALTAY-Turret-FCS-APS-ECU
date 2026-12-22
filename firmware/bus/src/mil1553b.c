@@ -353,3 +353,92 @@ altay_status_t mil1553_rt_to_rt(
     }
     return mil1553_bc_to_rt(bus, dst_rt, dst_sa, buf, count, NULL);
 }
+
+static uint16_t compute_sec_tag(
+    uint8_t src_rt,
+    uint8_t subaddr,
+    uint16_t seq,
+    const uint16_t *payload,
+    uint8_t payload_words,
+    uint16_t key_salt) {
+    /* Bounded static stack buffer: header(6 bytes) + max 30 payload words (60 bytes) */
+    uint8_t buf[6u + ((MIL1553_MAX_WORDS - 2u) * 2u)];
+    buf[0] = (uint8_t)((key_salt >> 8u) & 0xFFu);
+    buf[1] = (uint8_t)(key_salt & 0xFFu);
+    buf[2] = src_rt;
+    buf[3] = subaddr;
+    buf[4] = (uint8_t)((seq >> 8u) & 0xFFu);
+    buf[5] = (uint8_t)(seq & 0xFFu);
+
+    size_t pos = 6u;
+    for (uint8_t i = 0u; i < payload_words; ++i) {
+        buf[pos++] = (uint8_t)((payload[i] >> 8u) & 0xFFu);
+        buf[pos++] = (uint8_t)(payload[i] & 0xFFu);
+    }
+    /* Double-pass keyed CRC-16/CCITT with secret salt XOR mixing */
+    const uint16_t pass1 = altay_crc16_ccitt(buf, pos);
+    const uint8_t mix[4] = {
+        (uint8_t)(((pass1 ^ key_salt) >> 8u) & 0xFFu),
+        (uint8_t)((pass1 ^ key_salt) & 0xFFu),
+        (uint8_t)((key_salt & 0xFFu) ^ 0xA5u),
+        (uint8_t)(((key_salt >> 8u) & 0xFFu) ^ 0x5Au)
+    };
+    return altay_crc16_ccitt(mix, sizeof(mix));
+}
+
+altay_status_t mil1553_sec_seal(
+    uint8_t src_rt,
+    uint8_t subaddr,
+    uint16_t seq,
+    const uint16_t *payload,
+    uint8_t payload_words,
+    uint16_t key_salt,
+    uint16_t *out_frame) {
+    if ((payload == NULL) || (out_frame == NULL)) {
+        return ALTAY_ERR_NULL_PTR;
+    }
+    if ((payload_words == 0u) || (payload_words > (MIL1553_MAX_WORDS - 2u))) {
+        return ALTAY_ERR_INVALID_ARG;
+    }
+    (void)memcpy(out_frame, payload, (size_t)payload_words * sizeof(uint16_t));
+    out_frame[payload_words] = seq;
+    out_frame[payload_words + 1u] = compute_sec_tag(src_rt, subaddr, seq, payload, payload_words, key_salt);
+    return ALTAY_OK;
+}
+
+altay_status_t mil1553_sec_verify(
+    uint8_t src_rt,
+    uint8_t subaddr,
+    const uint16_t *frame,
+    uint8_t total_words,
+    uint16_t key_salt,
+    uint16_t *io_last_seq,
+    bool *io_seq_initialized) {
+    if ((frame == NULL) || (io_last_seq == NULL) || (io_seq_initialized == NULL)) {
+        return ALTAY_ERR_NULL_PTR;
+    }
+    if ((total_words < 3u) || (total_words > MIL1553_MAX_WORDS)) {
+        return ALTAY_ERR_INVALID_ARG;
+    }
+
+    const uint8_t payload_words = (uint8_t)(total_words - 2u);
+    const uint16_t rx_seq = frame[payload_words];
+    const uint16_t rx_tag = frame[payload_words + 1u];
+    const uint16_t expected_tag = compute_sec_tag(src_rt, subaddr, rx_seq, frame, payload_words, key_salt);
+
+    if (rx_tag != expected_tag) {
+        return ALTAY_ERR_SAFETY_INHIBIT;
+    }
+
+    /* Strict forward-only monotonic rolling counter check (rejects replay attacks) */
+    if (*io_seq_initialized) {
+        const uint16_t delta = (uint16_t)(rx_seq - *io_last_seq);
+        if ((delta == 0u) || (delta >= 0x8000u)) {
+            return ALTAY_ERR_SAFETY_INHIBIT;
+        }
+    }
+
+    *io_last_seq = rx_seq;
+    *io_seq_initialized = true;
+    return ALTAY_OK;
+}

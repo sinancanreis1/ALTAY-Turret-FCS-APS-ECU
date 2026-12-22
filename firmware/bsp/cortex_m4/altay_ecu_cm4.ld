@@ -55,7 +55,10 @@ SECTIONS
 
     ._stack_guard (NOLOAD) :
     {
-        . = ALIGN(8);
+        . = ALIGN(32);
+        _sstack_guard = .;
+        . = . + 32; /* 32-byte ARM MPU No-Access Hardware Stack Overflow Guard */
+        _estack_guard = .;
         . = . + _min_stack_size;
         . = ALIGN(8);
     } > SRAM

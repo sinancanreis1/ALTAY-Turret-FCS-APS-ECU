@@ -122,7 +122,17 @@ altay_status_t altay_ballistics_solve(
     }
     (void)memset(out, 0, sizeof(*out));
 
-    if ((in->target_range_m < 100.0f) || (in->target_range_m > 5000.0f) ||
+    if ((!altay_isfinite_f(in->target_range_m)) ||
+        (!altay_isfinite_f(in->target_el_rad)) ||
+        (!altay_isfinite_f(in->target_cross_vel_mps)) ||
+        (!altay_isfinite_f(in->target_radial_vel_mps)) ||
+        (!altay_isfinite_f(in->crosswind_mps)) ||
+        (!altay_isfinite_f(in->headwind_mps)) ||
+        (!altay_isfinite_f(in->air_temp_c)) ||
+        (!altay_isfinite_f(in->air_pressure_hpa)) ||
+        (!altay_isfinite_f(in->propellant_temp_c)) ||
+        (!altay_isfinite_f(in->trunnion_cant_rad)) ||
+        (in->target_range_m < 100.0f) || (in->target_range_m > 5000.0f) ||
         ((uint8_t)in->ammo_type > (uint8_t)ALTAY_AMMO_HE_FRAG)) {
         return ALTAY_ERR_INVALID_ARG;
     }

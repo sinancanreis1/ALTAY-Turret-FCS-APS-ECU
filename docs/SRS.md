@@ -24,6 +24,10 @@ Bu belge, ALTAY Ana Muharebe Tankı (AMT) sınıfı birleşik **Kule Görev Bilg
 | **SRS-APS-001** | AKKOR Hard-Kill | 3B CPA ıska mesafesi `> 4.5 m` olan mühimmatta karşı-tedbir harcanmamalı, ölümcül ATGM `< 5 ms` tepkiyle önlenmelidir. | **`1 ms`** tepki, 0 gövde isabeti | `VV_03_Safety_AKKOR_HIL_E2E` | **PASS** |
 | **SRS-APS-002** | Blast Güvenliği | Yakın dost piyade veya açık kapak varken Hard-Kill engellenip Soft-Kill sis havanı tetiklenmelidir. | %100 Hard-Kill engeli | `VV_03_Safety_AKKOR_HIL_E2E` | **PASS** |
 | **SRS-INT-001** | Karşı-Ateş Slew | AKKOR tehdit kaynağını `MIL-STD-1553B RT2→RT1` ile VOLKAN-II'ye aktarıp kuleyi otomatik yönlendirmelidir. | Otomatik `AKKOR_AUTO_SLEW` | `VV_03_Safety_AKKOR_HIL_E2E` | **PASS** |
+| **SRS-SEC-001** | Sensör Sanitizasyon | Bozuk sensörden gelen `NaN/Inf` değerleri integratörleri zehirlemeden reddedilip 0 tork güvenli moda geçilmelidir. | 0 `NaN` yayılımı | `VV_04_Security_Hardening` | **PASS** |
+| **SRS-SEC-002** | EW Anti-Spoofing | AKKOR, tek-kare RF decoy veya kinematik süreksiz (teleport) sahte hedeflere karşı-tedbir harcamamalıdır. | 3-tik M-of-N (`≤ 3 ms` tepki) | `VV_04_Security_Hardening` | **PASS** |
+| **SRS-SEC-003** | 1553B Anti-Replay | Kritik `RT2→RT1 (SA4)` mesajları 16-bit monotonik sayaç + anahtarlı CRC-16 MAC ile doğrulanmalıdır. | %100 replay/tahrifat reddi | `VV_04_Security_Hardening` | **PASS** |
+| **SRS-SEC-004** | MPU & UDP HMAC | ARM Cortex-M4F MPU (`XN` SRAM + 32B Stack Guard) + Flash PBIT CRC-16 + HIL UDP `HMAC-SHA256`. | 0 yetkisiz/replay komut | `VV_04` + Canlı E2E | **PASS** |
 
 ---
 

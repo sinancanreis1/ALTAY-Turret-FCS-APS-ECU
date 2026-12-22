@@ -54,7 +54,13 @@
    - 3B En Yakın Yaklaşma (CPA) ıska mesafesi ayrımı (`> 4.5 m` zararsız geçen roketlere mühimmat harcamaz), **`1 ms`** önleme zarfı tepki süresi, yakın dost piyade / açık kapak Blast-Zone güvenlik kilidi (Soft-Kill sis havanına otomatik geçiş) ve tehdit kaynağına `MIL-STD-1553B` üzerinden otomatik kule yönlendirme.
 5. **ARM Cortex-M4F Bare-Metal BSP (`firmware/bsp/cortex_m4/`):**
    - Gerçek `altay_ecu_cm4.ld` linker script'i (`1 MB Flash / 128 KB SRAM`), `startup_cm4.c`, FPU etkinleştirme, `SysTick` 1 kHz kesmesi ve `arm-none-eabi-gcc` CMake cross-compile toolchain dosyası.
-6. **Canlı Qt 6 / QML Nişancı Nişangahı + 360° AKKOR Radar + HIL Konsolu (`apps/turret_hmi/`):**
+6. **Derinlemesine Güvenlik Sertleştirmesi (Defense-in-Depth Hardening):**
+   - **Sensör `NaN/Inf` Koruması:** Bozuk IMU/LRF ölçümlerinde 0 tork güvenli duruş, integratör zehirlenmesi engeli.
+   - **AKKOR M-of-N Kinematik Anti-Spoofing:** Tek-karelik RF/EW sahte hedefleri ve fiziksel olarak imkânsız sıçramaları reddederek mühimmat boşaltma (DoS) saldırısını önler (`3 ms` tepki).
+   - **MIL-STD-1553B Anti-Replay & Anahtarlı MAC:** Kritik `RT2→RT1 (SA4)` mesajlarında 16-bit monotonik sayaç + anahtarlı CRC-16/CCITT doğrulaması.
+   - **ARM Cortex-M4F Donanım MPU + Stack Canary + Flash PBIT:** SRAM Execute-Never (`XN`), 32 baytlık donanım stack taşma kalkanı (`MemManage_Handler`) ve açılış Flash CRC-16 bütünlük denetimi.
+   - **HIL UDP `HMAC-SHA256` Kimlik Doğrulaması:** 256-bit oturum anahtarı ve sabit-zamanlı `HMAC-SHA256` + anti-replay sayaç koruması.
+7. **Canlı Qt 6 / QML Nişancı Nişangahı + 360° AKKOR Radar + HIL Konsolu (`apps/turret_hmi/`):**
    - 6-DOF arazi ufkuna karşı sabitlenen nişangah, canlı `1 kHz` stabilizasyon hata osiloskopu, 360° AKKOR radar ekranı, ATGM/RPG/Bus-A/Lockstep arıza enjektörleri.
 
 ---
@@ -92,7 +98,7 @@ cmake --build build-arm
 
 | Test / Metrik | Kapsam | Ölçülen Sonuç |
 | :--- | :--- | :--- |
-| **CTest V&V (`VV_01` → `VV_03`)** | RM-RTOS, MIL-STD-1553B, RK4 Balistik, Kalman, Lockstep, AKKOR APS, 6-DOF HIL | **3 / 3 Suit (8/8 Senaryo) PASS (%100)** (`0.18 s`) |
+| **CTest V&V (`VV_01` → `VV_04`)** | RM-RTOS, MIL-STD-1553B, RK4 Balistik, Kalman, Lockstep, AKKOR APS, 6-DOF HIL, **Red-Team Güvenlik Sertleştirmesi** | **4 / 4 Suit (11/11 Senaryo) PASS (%100)** |
 | **Engebeli Arazi 1 kHz Stabilizasyon** | 40 km/s engebeli arazi + hareketli hedef takibi + 120 mm atış | **RMS `0.196 mrad`** (`< 0.35 mrad` kapı) · **Hedef İsabeti: 1/1** |
 | **AKKOR Hard-Kill APS & Auto-Slew** | ATGM-Kornet önleme, 12 m ıska ayrımı, piyade blast kilidi, `RT2→RT1` auto-slew | **Tepki: `1 ms`** (`< 5 ms`) · **0 Gövde İsabeti** |
 | **10 sn (10.000 tik @ 1 kHz) Benchmark** | Tam ECU + 6-DOF fizik + 23.100 MIL-STD-1553B işlemi + Bus A→B failover | **`10.54 ms`** (`1.05 µs/tik`) · **WCET `82 µs` · 0 Overrun** |

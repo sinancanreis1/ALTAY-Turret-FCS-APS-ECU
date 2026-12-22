@@ -19,6 +19,7 @@ extern "C" {
 #define ALTAY_APS_MAX_TRACKS      8u
 #define ALTAY_APS_NUM_LAUNCHERS   2u  /* Left (0) and Right (1) turret launchers */
 #define ALTAY_APS_ROUNDS_PER_LNCH 2u  /* 2 ready interceptors per rotatable launcher */
+#define ALTAY_APS_CONFIRM_TICKS   3u  /* M-of-N kinematic confirmation against RF spoofing */
 
 typedef enum {
     ALTAY_APS_MODE_OFF = 0u,
@@ -65,6 +66,9 @@ typedef struct {
     uint32_t envelope_enter_tick;
     uint32_t intercept_tick;
     uint32_t reaction_ms;
+    uint8_t confirm_count;            /**< Consecutive kinematically consistent radar scans */
+    bool has_prev_pos;
+    altay_vec3_t prev_pos_m;
 } altay_aps_track_t;
 
 typedef struct {
@@ -84,6 +88,7 @@ typedef struct {
     uint32_t threats_detected;
     uint32_t intercepts_fired;
     uint32_t soft_kill_smokes;
+    uint32_t spoof_rejections;        /**< Rejected single-frame / teleporting EW decoys */
     uint32_t last_reaction_ms;
     bool blast_inhibit_active;
 } altay_akkor_aps_t;
